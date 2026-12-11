@@ -1,163 +1,108 @@
 Link del video: https://youtu.be/kT855El-XS8
 
-Examen final de Seguridad de Redes | Transferencia de zona DNS
+# Examen final de Seguridad de Redes — Transferencia de zona DNS
 
-Aaron Hernández · Matrícula 2025-0800 · Instituto Tecnológico de las Américas (ITLA)
+**Aaron Hernández · Matrícula 2025-0800 · Instituto Tecnológico de las Américas (ITLA)**
 
-Propósito
+## Propósito del laboratorio
 
-En este laboratorio de PNETLab evalué qué información podía obtener un equipo de la red de usuarios al consultar el DNS interno. Comparé una consulta ordinaria, que devuelve la dirección de un nombre concreto, con una transferencia completa de la zona itla0800.lab (AXFR). Después apliqué controles en el servidor y en el router y comprobé que los usuarios todavía podían resolver nombres.
+En esta práctica evalué qué información podía obtener un equipo de la red de usuarios al consultar el servidor DNS interno. Primero comprobé la conectividad y observé qué registros exponía la zona `itla0800.lab`. Después restringí las transferencias en BIND y apliqué un filtro en R1. La prueba final consistió en comprobar si, con ambos controles activos, un usuario todavía podía resolver un nombre de la zona.
 
-Topología y direccionamiento
+## Topología
 
-PC1 y el equipo atacante comparten la red 10.8.25.0/24. El servidor DNS está en la red 10.8.26.0/24, por lo que las solicitudes desde ambos clientes atraviesan R1. Esa separación permite filtrar en el router el tráfico dirigido al DNS.
+PC1 y el equipo atacante están conectados a SW1 en la red `10.8.25.0/24`. El servidor DNS se encuentra en `10.8.26.0/24`. Esta distribución hace que el tráfico de los clientes hacia el servidor atraviese R1, donde se aplica el filtro de red.
 
+```mermaid
 flowchart LR
-    PC["PC1"] ---|e0/1 de SW1| SW["SW1-20250800"]
-    AT["Atacante · Ubuntu Server"] ---|e0/2 de SW1| SW
-    SW ---|e0/0 a e0/0| R["R1-20250800"]
-    R ---|e0/1 a eth0| DNS["DNS · BIND"]
+    PC["PC1"] ---|"SW1 e0/1"| SW["SW1-20250800"]
+    AT["Equipo atacante · Ubuntu Server"] ---|"SW1 e0/2"| SW
+    SW ---|"SW1 e0/0 ↔ R1 e0/0"| R["R1-20250800"]
+    R ---|"R1 e0/1 ↔ DNS eth0"| DNS["Servidor DNS · BIND"]
+```
 
+![Topología en PNETLab con los equipos, el nombre y la matrícula](imagenes/topologia.png)
 
+El nodo identificado como **Kali** en el lienzo de PNETLab ejecutaba **Ubuntu Server 20.04** durante la demostración.
 
-El nodo rotulado Kali en el lienzo de PNETLab ejecutaba Ubuntu Server 20.04 durante la demostración.
+### Direccionamiento IP
 
-Equipo
+| Equipo | Interfaz | Dirección IPv4 | Función |
+|---|---|---|---|
+| R1-20250800 | Ethernet0/0 | `10.8.25.1/24` | Puerta de enlace de los usuarios |
+| R1-20250800 | Ethernet0/1 | `10.8.26.1/24` | Enlace al segmento del servidor DNS |
+| SW1-20250800 | VLAN 1 | `10.8.25.2/24` | Administración del switch |
+| PC1 | eth0 | `10.8.25.10/24` | PC de usuario |
+| Ubuntu Server 20.04 | eth0 | `10.8.25.20/24` | Equipo atacante |
+| Servidor DNS Linux | eth0 | `10.8.26.53/24` | Servidor BIND de la zona `itla0800.lab` |
 
-Interfaz
+## 1. Antes del ataque — Conectividad base
 
-Dirección IPv4
+Desde PC1 ejecuté `ping 10.8.26.53` y recibí **cinco respuestas**. Esta prueba confirmó que PC1 podía llegar al servidor DNS a través del router y recibir tráfico de vuelta antes de aplicar la mitigación.
 
-Función
+![Cinco respuestas al ping enviado desde PC1 hacia el servidor DNS](imagenes/antes.png)
 
-R1-20250800
+## 2. Ataque — Información expuesta por el DNS
 
-e0/0
+La configuración inicial permitía al equipo atacante solicitar una transferencia completa de la zona interna. La salida mostró **11 registros en la transferencia**, entre ellos varios registros de tipo A que relacionaban nombres internos con direcciones IPv4.
 
-10.8.25.1/24
+![Salida de la transferencia con los nombres e IP de la zona interna](imagenes/ataque.png)
 
-Puerta de enlace de la red de usuarios
+| Nombre publicado | Dirección IPv4 | Información que aporta |
+|---|---|---|
+| `ns1.itla0800.lab` | `10.8.26.53` | Identifica el servidor de nombres de la zona |
+| `mail.itla0800.lab` | `10.8.26.25` | Sugiere la dirección asociada al correo |
+| `db.itla0800.lab` | `10.8.26.90` | Sugiere la ubicación de una base de datos |
+| `rrhh.itla0800.lab` | `10.8.26.110` | Relaciona una dirección interna con Recursos Humanos |
 
-R1-20250800
+Con estos datos, un atacante podría identificar equipos de interés antes de conocer sus direcciones. Por ejemplo, el nombre `db` orienta la atención hacia `10.8.26.90`. Confirmar que allí se ejecuta una base de datos requeriría una comprobación adicional.
 
-e0/1
+### Evidencia de la transferencia en Wireshark
 
-10.8.26.1/24
+La captura se realizó sobre el enlace `e0/1` de R1. En la lista de paquetes aparecen la solicitud AXFR desde `10.8.25.20` hacia `10.8.26.53` y la respuesta del DNS en sentido inverso. Esta evidencia permite relacionar el intercambio de red con los registros que aparecen en la terminal.
 
-Enlace hacia el servidor DNS
+![Solicitud AXFR y respuesta DNS capturadas en el enlace de R1](imagenes/captura.png)
 
-SW1-20250800
+## 3. Mitigación — Controles aplicados
 
-VLAN 1
+### Control 1. Restringir las transferencias en BIND
 
-10.8.25.2/24
+En la definición de la zona `itla0800.lab` configuré la siguiente directiva:
 
-Administración del switch
+```conf
+allow-transfer { none; };
+```
 
-PC1
+El laboratorio cuenta con un único servidor autoritativo, por lo que ningún equipo necesita recibir una copia completa de la zona. Esta directiva deshabilita las transferencias y permite mantener las consultas ordinarias de los usuarios.
 
-eth0
+### Control 2. Filtrar el acceso a TCP/53 en R1
 
-10.8.25.10/24
+Apliqué la lista de acceso extendida `PROTEGE-DNS` en **entrada sobre Ethernet0/0**, la interfaz de R1 que recibe el tráfico de la red de usuarios.
 
-PC de usuario
+| Origen | Destino y tráfico | Acción |
+|---|---|---|
+| PC1 · `10.8.25.10` | `10.8.26.53`, TCP/53 | Permitir |
+| Demás equipos del segmento | `10.8.26.53`, TCP/53 | Denegar y registrar coincidencias |
+| Equipos del segmento | `10.8.26.53`, UDP/53 | Permitir |
+| Tráfico IP restante | Otros destinos o servicios | Permitir |
 
-Ubuntu Server 20.04
+Cada control cumple una función distinta. **R1 filtra las conexiones que pueden llegar al puerto TCP/53 del servidor. BIND decide si entrega una copia de la zona.** Por eso, aunque PC1 tenga permitido conectarse por TCP/53, la política de BIND también se aplica a ese equipo.
 
-eth0
+## 4. Después de la mitigación — Comprobación
 
-10.8.25.20/24
+Con ambos controles activos, repetí la solicitud desde el equipo atacante. La terminal mostró `host unreachable`. A continuación consulté el registro A de `www.itla0800.lab` desde el mismo equipo y el DNS devolvió **`10.8.26.80`**. En una misma pantalla se aprecia el fallo de la transferencia y el resultado correcto de la consulta ordinaria.
 
-Equipo atacante
+![Transferencia fallida y consulta normal de www.itla0800.lab resuelta correctamente](imagenes/despues.png)
 
-Servidor DNS
+En R1 comprobé los contadores con `show access-lists PROTEGE-DNS`. La salida muestra **dos coincidencias en la regla que deniega TCP/53** y **dos en la que permite UDP/53** hacia el servidor. Esto complementa la salida del cliente y muestra qué reglas procesaron el tráfico.
 
-eth0
+![Contadores de la ACL PROTEGE-DNS después de las pruebas](imagenes/acl.png)
 
-10.8.26.53/24
+## Archivos del laboratorio
 
-Servidor autoritativo de itla0800.lab
-
-1. Conectividad antes del ataque
-
-Desde PC1 ejecuté ping 10.8.26.53 y recibí cinco respuestas. Con esta prueba confirmé que el tráfico llegaba desde la red de usuarios hasta el servidor y que las respuestas regresaban a PC1.
-
-
-
-2. Transferencia de zona e información expuesta
-
-La configuración inicial de BIND permitía al equipo atacante obtener una copia de la zona. La salida de la transferencia indica 11 registros recibidos. Entre ellos aparecen registros A que relacionan nombres internos con direcciones IPv4.
-
-
-
-Nombre publicado
-
-Dirección IPv4
-
-Información que sugiere
-
-mail.itla0800.lab
-
-10.8.26.25
-
-Posible servidor de correo
-
-db.itla0800.lab
-
-10.8.26.90
-
-Posible base de datos
-
-rrhh.itla0800.lab
-
-10.8.26.110
-
-Equipo asociado a Recursos Humanos
-
-Un atacante podría usar esos nombres para decidir qué sistemas investigar primero. El registro de db, por ejemplo, revela una dirección asociada a esa función. Confirmar que allí se ejecuta una base de datos requeriría evidencia adicional.
-
-Evidencia en Wireshark
-
-La captura del enlace e0/1 de R1 muestra la solicitud AXFR desde 10.8.25.20 hacia 10.8.26.53 y la respuesta en sentido inverso. La captura de red identifica a los participantes y la salida de la terminal permite leer el inventario recibido.
-
-
-
-3. Mitigación en BIND y R1
-
-Control
-
-Configuración aplicada
-
-Efecto
-
-Servidor DNS
-
-allow-transfer { none; }; en la definición de itla0800.lab
-
-BIND deshabilita las transferencias de esta zona. El laboratorio tiene un único servidor autoritativo.
-
-Router R1
-
-ACL PROTEGE-DNS en entrada sobre e0/0
-
-Permite a PC1 (10.8.25.10) usar TCP/53 hacia el DNS y descarta ese tráfico desde los demás equipos del segmento. UDP/53 permanece permitido.
-
-Los controles actúan en puntos distintos. R1 decide qué conexiones TCP llegan al servidor. Si una conexión procede de PC1 y pasa el filtro del router, BIND sigue aplicando su propia política para determinar si entrega la zona.
-
-4. Comprobación después de la mitigación
-
-Con los controles activos, repetí la solicitud de transferencia desde el equipo atacante. La terminal mostró host unreachable. A continuación consulté el registro A de www.itla0800.lab desde el mismo equipo y el DNS devolvió 10.8.26.80. La segunda prueba confirma que la resolución ordinaria por UDP seguía funcionando.
-
-
-
-En R1, la salida de show access-lists PROTEGE-DNS muestra dos coincidencias en la regla que deniega TCP/53 y dos coincidencias en la que permite UDP/53. Estos contadores complementan la evidencia del cliente y permiten identificar qué reglas procesaron el tráfico.
-
-
-
-Archivos del laboratorio
-
-Configuración final de R1 y configuración final de SW1.
-
-Definición de la zona en BIND y registros de itla0800.lab.
-
-Capturas de la topología y las pruebas.
+| Recurso | Contenido |
+|---|---|
+| [Configuración de R1](configs/R1-20250800.txt) | Direccionamiento, interfaces y ACL final |
+| [Configuración de SW1](configs/SW1-20250800.txt) | Configuración del switch de usuarios |
+| [Configuración de la zona en BIND](configs/dns/named.conf.local.txt) | Declaración de la zona y política final de transferencia |
+| [Registros de itla0800.lab](configs/dns/db.itla0800.lab.txt) | Nombres internos y direcciones configuradas |
+| [Carpeta de imágenes](imagenes/) | Topología y evidencias del antes, la transferencia y el después |
