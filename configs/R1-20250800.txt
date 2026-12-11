@@ -1,0 +1,115 @@
+Current configuration : 1273 bytes
+!
+! Last configuration change at 14:40:19 UTC Fri Dec 11 2026
+!
+version 15.4
+service timestamps debug datetime msec
+service timestamps log datetime msec
+no service password-encryption
+!
+hostname R1-20250800
+!
+boot-start-marker
+boot-end-marker
+!
+!
+enable secret 5 $1$RSqd$dqPsB96fT/wslU2e2jTu/.
+!
+no aaa new-model
+mmi polling-interval 60
+no mmi auto-configure
+no mmi pvc
+mmi snmp-timeout 180
+!
+!
+!
+!
+!
+!
+!
+!
+
+
+!
+!
+!
+!
+no ip domain lookup
+ip cef
+no ipv6 cef
+!
+multilink bundle-name authenticated
+!
+!
+!
+!
+!
+!
+!
+!
+username admin privilege 15 secret 5 $1$9Mx2$TU5qGvnxfFdB/Hcol0QQz.
+!
+redundancy
+!
+!
+! 
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+interface Ethernet0/0
+ ip address 10.8.25.1 255.255.255.0
+ ip access-group PROTEGE-DNS in
+!
+interface Ethernet0/1
+ ip address 10.8.26.1 255.255.255.0
+!
+interface Ethernet0/2
+ no ip address
+ shutdown
+!
+interface Ethernet0/3
+ no ip address
+ shutdown
+!
+ip forward-protocol nd
+!
+!
+no ip http server
+no ip http secure-server
+!
+ip access-list extended PROTEGE-DNS
+ permit tcp host 10.8.25.10 host 10.8.26.53 eq domain
+ deny   tcp any host 10.8.26.53 eq domain log
+ permit udp any host 10.8.26.53 eq domain
+ permit ip any any
+!
+!
+!
+!
+control-plane
+!
+!
+!
+!
+!
+!
+!
+!
+line con 0
+ logging synchronous
+line aux 0
+line vty 0 4
+ login
+ transport input none
+!
+!
+end

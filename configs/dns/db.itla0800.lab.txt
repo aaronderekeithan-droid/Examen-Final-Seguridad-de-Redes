@@ -1,0 +1,11 @@
+$TTL 604800
+@ IN SOA ns1.itla0800.lab. admin.itla0800.lab. ( 1 604800 86400 2419200 604800 )
+@ IN NS ns1.itla0800.lab.
+ns1 IN A 10.8.26.53
+www IN A 10.8.26.80
+mail IN A 10.8.26.25
+db IN A 10.8.26.90
+vpn IN A 10.8.26.100
+rrhh IN A 10.8.26.110
+admin IN A 10.8.26.120
+@ IN TXT "zona interna Aaron Hernandez 20250800"

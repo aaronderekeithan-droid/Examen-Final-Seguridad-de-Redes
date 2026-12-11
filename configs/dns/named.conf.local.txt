@@ -1,0 +1,5 @@
+zone "itla0800.lab" {
+    type master;
+    file "/etc/bind/db.itla0800.lab";
+    allow-transfer { none; };
+};
